@@ -25,7 +25,12 @@ MAX_CHARS = 160
 
 
 def gate_ok(text: str) -> bool:
-    """Mirror of the sealed gate: 1-160 UTF-8 chars, not only whitespace."""
+    """Mirror of the sealed gate: 1-160 UTF-8 chars, not only whitespace.
+
+    Also enforces the single-line, single-sentence rules: no embedded
+    newline, and exactly one sentence-terminating punctuation mark, so a
+    second sentence can never slip through the char-count check.
+    """
     if not isinstance(text, str):
         return False
     if not 1 <= len(text) <= MAX_CHARS:
@@ -34,8 +39,29 @@ def gate_ok(text: str) -> bool:
         return False
     if "\n" in text or "\r" in text:
         return False
+    # Exactly one sentence: one terminator (., ! or ?) at the very end.
+    terminators = sum(1 for ch in text if ch in ".!?")
+    if terminators != 1 or text[-1] not in ".!?":
+        return False
     text.encode("utf-8")  # raises if not encodable as UTF-8
     return True
+
+
+def write_entry(path: str, text: str) -> None:
+    """Write exactly the line: no trailing newline, so the file's
+    character count is the line's character count."""
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+
+
+def verify_written(path: str, expected: str) -> bool:
+    """Read back what was written and re-check it against the gate."""
+    with open(path, "r", encoding="utf-8", newline="") as f:
+        written = f.read()
+    return written == expected and gate_ok(written)
 
 
 def main() -> int:
@@ -44,23 +70,15 @@ def main() -> int:
         return 1
 
     out_path = os.environ.get("MAKEFUN_OUTPUT", "/output/entry.txt")
-    parent = os.path.dirname(out_path)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-    # Write exactly the line: no trailing newline, so the file's character
-    # count is the line's character count.
-    with open(out_path, "w", encoding="utf-8", newline="") as f:
-        f.write(ENTRY)
+    write_entry(out_path, ENTRY)
 
     # Self-verify what was actually written.
-    with open(out_path, "r", encoding="utf-8", newline="") as f:
-        written = f.read()
-    if written != ENTRY or not gate_ok(written):
+    if not verify_written(out_path, ENTRY):
         print("gate FAILED on written output", file=sys.stderr)
         return 1
 
-    print(f"Wrote {len(written)} chars to {out_path}")
-    print(written)
+    print(f"Wrote {len(ENTRY)} chars to {out_path}")
+    print(ENTRY)
     return 0
 
 
